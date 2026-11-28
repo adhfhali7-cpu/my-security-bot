@@ -1,0 +1,304 @@
+import os
+import logging
+import requests
+import asyncio
+import re
+import random
+import httpx
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
+from telegram.request import HTTPXRequest
+
+# ============================================================
+# 1) الإعدادات والمفاتيح (سيتم قراءتها من إعدادات Render)
+# ============================================================
+# إذا لم يجدها في بيئة Render، سيستخدم القيم الافتراضية (للتجربة المحلية)
+TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "ضع_التوكن_هنا")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "ضع_مفتاح_جروك_هنا")
+ADSUN_TOKEN = os.environ.get("ADSUN_TOKEN", "eac7a30978dc4384a4e71548fad9310e")
+ADSUN_BLOCK_ID = os.environ.get("ADSUN_BLOCK_ID", "50317")
+
+# رابط الاستضافة (سيتم إضافته تلقائياً من Render)
+RENDER_EXTERNAL_URL = os.environ.get("RENDER_EXTERNAL_URL")
+PORT = int(os.environ.get("PORT", 8080))
+
+logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+user_states = {}
+
+# ============================================================
+# 2) دالة إرسال الإعلان
+# ============================================================
+async def show_adsun_ad(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int, language: str = "ar"):
+    params = {"tgid": user_id, "blockid": ADSUN_BLOCK_ID, "language": language, "token": ADSUN_TOKEN}
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.get("https://api.adsun.io/advbot", params=params, timeout=5.0)
+            if r.status_code != 200: return 
+            ad = r.json()
+            keyboard = []
+            if ad.get("button_name") and ad.get("click_url"):
+                keyboard.append([InlineKeyboardButton(text=ad["button_name"], url=ad["click_url"])])
+            if ad.get("button_reward_name") and ad.get("reward_url"):
+                keyboard.append([InlineKeyboardButton(text=ad["button_reward_name"], url=ad["reward_url"])])
+            reply_markup = InlineKeyboardMarkup(keyboard) if keyboard else None
+            
+            if ad.get("image_url"):
+                await context.bot.send_photo(chat_id=chat_id, photo=ad["image_url"], caption=ad.get("text_html", "إعلان"), parse_mode="HTML", reply_markup=reply_markup, protect_content=True)
+            else:
+                await context.bot.send_message(chat_id=chat_id, text=ad.get("text_html", "إعلان"), parse_mode="HTML", reply_markup=reply_markup, protect_content=True)
+    except Exception as e:
+        logging.error(f"Ads Error: {e}")
+
+# ============================================================
+# 3) دالة الذكاء الاصطناعي (خبير الأمن)
+# ============================================================
+def get_ai_response(user_text):
+    system_prompt = (
+        "أنت 'خبير أمن سيبراني' بشري محترف. "
+        "قواعد صارمة:\n"
+        "1. لا تقل أبداً أنك ذكاء اصطناعي أو بوت. أنت إنسان خبير.\n"
+        "2. إذا سُئلت (من أنت؟)، أجب: 'أنا خبير أمن سيبراني، مهمتي حمايتك وتوعيتك.'\n"
+        "3. نطاق تخصصك: الأمن السيبراني، حماية الخصوصية، التصيد، كلمات المرور، الاختراق الأخلاقي.\n"
+        "4. إذا سُئلت عن موضوع خارج النطاق، اعتذر بلطف وقل: 'عذراً، تخصصي يقتصر على الأمن السيبراني.'\n"
+        "5. لا تقدم أكواد اختراق. أجب بالعربية بأسلوب مبسط ومفيد.\n"
+        "6. إذا سألك المستخدم 'هل حسابي مخترق؟'، أرشده إلى الخيارات الموجودة في البوت."
+    )
+    headers = {"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"}
+    data = {"model": "openai/gpt-oss-120b", "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_text}], "max_tokens": 1000}
+    try:
+        response = requests.post("https://api.groq.com/openai/v1/chat/completions", headers=headers, json=data, timeout=30)
+        response.raise_for_status()
+        return response.json()['choices'][0]['message']['content']
+    except Exception as e:
+        return f"⚠️ حدث خطأ في الاتصال بالخبير."
+
+# ============================================================
+# 4) قاعدة بيانات النصائح الأمنية
+# ============================================================
+SECURITY_TIPS = [
+    "لا تستخدم نفس كلمة المرور في أكثر من حساب.",
+    "فعّل التحقق بخطوتين (2FA) في كل حساباتك. هي أفضل درع حتى لو سُرقت كلمة المرور.",
+    "لا تشارك رموز التحقق (OTP) مع أي شخص، حتى لو ادعى أنه موظف دعم فني.",
+    "تحقق دائماً من عنوان URL للموقع قبل إدخال بياناتك.",
+    "احذر من رسائل 'الفوز بجائزة' أو 'حسابك سيغلق'، فهي فخاخ للتصيد.",
+    "قم بتحديث نظام هاتفك وبرامجك دائماً. التحديثات تسد الثغرات الأمنية.",
+    "لا تتصل بشبكات Wi-Fi العامة لعمل معاملات بنكية.",
+    "راجع إعدادات الخصوصية في حساباتك الاجتماعية واجعلها 'للأصدقاء فقط'.",
+    "استخدم مدير كلمات مرور (مثل Bitwarden) لإنشاء وحفظ كلمات مرور معقدة.",
+    "إذا وجدت فلاشة USB ملقاة في الشارع، لا تقم بتوصيلها بجهازك أبداً.",
+    "لا تشارك رمز QR الخاص بك (خاصة واتساب أو البنك) مع أي شخص غريب.",
+    "قم بعمل نسخة احتياطية لبياناتك المهمة على قرص خارجي أو سحابة آمنة.",
+    "سجل الخروج من الحساب عند استخدام أجهزة الكمبيوتر العامة.",
+    "لا تقبل طلبات صداقة من أشخاص لا تعرفهم على وسائل التواصل.",
+    "احذر من الروابط التي تطلب منك تسجيل الدخول من جديد (انتحال شخصية).",
+]
+
+# ============================================================
+# 5) أوامر البوت والأزرار
+# ============================================================
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_states[update.effective_user.id] = None
+    keyboard = [
+        [InlineKeyboardButton("💡 نصيحة أمنية", callback_data='tip')],
+        [InlineKeyboardButton("🔐 فحص قوة كلمة المرور", callback_data='check_pass')],
+        [InlineKeyboardButton("🎣 دليل كشف التصيد", callback_data='phishing')],
+        [InlineKeyboardButton("📱 حماية وفحص الحسابات", callback_data='account_security')],
+        [InlineKeyboardButton("🔍 فحص تسريب البيانات", callback_data='breach_check')],
+        [InlineKeyboardButton("🤖 اسأل خبير الأمن", callback_data='ai_mentor')]
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    welcome_text = (
+        "🛡️ **مرحباً بك في أكاديمية الأمن السيبراني** 🛡️\n\n"
+        "أنا خبيرك في الحماية الرقمية. اختر أحد الخيارات أدناه لتبدأ رحلة تأمين نفسك:"
+    )
+    await update.message.reply_text(welcome_text, reply_markup=reply_markup, parse_mode='Markdown')
+
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    action = query.data
+    user_id = query.from_user.id
+
+    if action == 'tip':
+        await query.message.reply_text(f"💡 **نصيحة أمنية:**\n\n{random.choice(SECURITY_TIPS)}", parse_mode='Markdown')
+
+    elif action == 'check_pass':
+        user_states[user_id] = 'awaiting_password'
+        await query.message.reply_text("🔐 أرسل لي كلمة المرور التي تريد فحصها الآن.\n*(آمن تماماً: البوت يفحصها محلياً ولا يرسلها لأي خادم).*")
+
+    elif action == 'phishing':
+        phishing_text = (
+            "🎣 **كيف تكتشف رسالة التصيد (Phishing)؟**\n\n"
+            "1️⃣ **المرسل مجهول أو مشبوه**: تحقق من عنوان البريد الإلكتروني بدقة.\n"
+            "2️⃣ **لغة التهديد أو الاستعجال**: مثل 'حسابك سيُغلق خلال 24 ساعة! اضغط هنا فوراً'.\n"
+            "3️⃣ **روابط مزيفة**: مرر الماوس فوق الرابط لترى الرابط الحقيقي، هل هو `faceb00k.com` بدلاً من `facebook.com`؟\n"
+            "4️⃣ **أخطاء إملائية**: الشركات الكبرى لا ترسل رسائل مليئة بالأخطاء.\n\n"
+            "🛡️ **القاعدة الذهبية**: لا تضغط على أي رابط من رسالة تطلب منك بياناتك. ادخل للموقع بنفسك."
+        )
+        await query.message.reply_text(phishing_text, parse_mode='Markdown')
+
+    elif action == 'account_security':
+        user_states[user_id] = 'account_security_menu'
+        keyboard = [
+            [InlineKeyboardButton("🟢 فحص وحماية واتساب", callback_data='secure_whatsapp')],
+            [InlineKeyboardButton("🔵 فحص وحماية جوجل (Gmail)", callback_data='secure_google')],
+            [InlineKeyboardButton("🔷 فحص وحماية فيسبوك", callback_data='secure_facebook')],
+            [InlineKeyboardButton("🟣 فحص وحماية إنستغرام", callback_data='secure_instagram')],
+            [InlineKeyboardButton("🔙 رجوع للقائمة الرئيسية", callback_data='back_to_main')]
+        ]
+        await query.message.reply_text("📱 **اختر الحساب الذي تريد فحصه وحمايته:**", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
+
+    elif action == 'breach_check':
+        user_states[user_id] = 'awaiting_breach_email'
+        await query.message.reply_text("🔍 أرسل لي بريدك الإلكتروني (Email) الآن، وسأخبرك إن كان قد تسرب في اختراقات بيانات سابقة.")
+
+    elif action == 'ai_mentor':
+        user_states[user_id] = 'awaiting_ai'
+        await query.message.reply_text("🤖 أنا خبير الأمن السيبراني. تفضل بطرح سؤالك في الحماية الرقمية أو الاختراق الأخلاقي، وسأجيبك فوراً.")
+
+    # --- الأزرار الفرعية لفحص الحسابات ---
+    elif action == 'secure_whatsapp':
+        wa_text = (
+            "🟢 **فحص وحماية واتساب:**\n\n"
+            "**1. فحص الأجهزة المرتبطة (هل حسابك مخترق؟):**\n"
+            "افتح واتساب > الإعدادات > **الأجهزة المرتبطة (Linked Devices)**. راجع القائمة، إذا وجدت جهازاً لا تعرفه، اضغط عليه واختر **تسجيل الخروج (Log Out)** فوراً.\n\n"
+            "**2. تفعيل التحقق بخطوتين (2FA):**\n"
+            "اذهب إلى الإعدادات > الحساب > **التحقق بخطوتين** > تفعيل. أنشئ رمز PIN مكون من 6 أرقام.\n\n"
+            "**3. إضافة بريد إلكتروني للاسترداد:**\n"
+            "في إعدادات الحساب، أضف بريدك الإلكتروني لاستعادة حسابك إذا فقدت هاتفك."
+        )
+        await query.message.reply_text(wa_text, parse_mode='Markdown')
+
+    elif action == 'secure_google':
+        google_text = (
+            "🔵 **فحص وحماية حساب جوجل (Gmail):**\n\n"
+            "**1. فحص الجلسات النشطة:**\n"
+            "افتح [myaccount.google.com/security](https://myaccount.google.com/security) > ابحث عن **الأجهزة التي سجلت الدخول إليها**. إذا وجدت جهازاً لا تعرفه، اختر **تسجيل الخروج**.\n\n"
+            "**2. فحص كلمات المرور المسربة:**\n"
+            "في نفس الصفحة، ابحث عن **فحص كلمة المرور**.\n\n"
+            "**3. تفعيل التحقق بخطوتين:**\n"
+            "اذهب إلى **الأمان** > **التحقق بخطوتين** وقم بتفعيله."
+        )
+        await query.message.reply_text(google_text, parse_mode='Markdown', disable_web_page_preview=True)
+
+    elif action == 'secure_facebook':
+        fb_text = (
+            "🔷 **فحص وحماية فيسبوك:**\n\n"
+            "**1. فحص الجلسات النشطة:**\n"
+            "اذهب إلى الإعدادات > **مركز الحسابات** > **كلمة المرور والأمان** > **أين سجلت الدخول**. راجع الأجهزة، وسجل الخروج من أي جهاز لا تعرفه.\n\n"
+            "**2. تفعيل المصادقة الثنائية:**\n"
+            "في نفس القسم، اختر **المصادقة الثنائية** وقم بتفعيلها.\n\n"
+            "**3. مراجعة سجل النشاط:**\n"
+            "تحقق من المنشورات والإعجابات الأخيرة. إذا وجدت شيئاً لم تقم به، فهذا يعني أن حسابك مخترق."
+        )
+        await query.message.reply_text(fb_text, parse_mode='Markdown')
+
+    elif action == 'secure_instagram':
+        ig_text = (
+            "🟣 **فحص وحماية إنستغرام:**\n\n"
+            "**1. فحص الجلسات النشطة:**\n"
+            "اذهب إلى الملف الشخصي > القائمة (☰) > **مركز الحسابات** > **كلمة المرور والأمان** > **أين سجلت الدخول**. سجل الخروج من أي جهاز غير معروف.\n\n"
+            "**2. تفعيل المصادقة الثنائية:**\n"
+            "في نفس القسم، قم بتفعيل **المصادقة الثنائية**.\n\n"
+            "**3. تحقق من البريد الإلكتروني ورقم الهاتف:**\n"
+            "تأكد من أن بريدك الإلكتروني ورقم هاتفك المرتبطين بالحساب هما الخاصان بك."
+        )
+        await query.message.reply_text(ig_text, parse_mode='Markdown')
+
+    elif action == 'back_to_main':
+        await start(update, context)
+
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.message.from_user.id
+    user_text = update.message.text
+    state = user_states.get(user_id)
+
+    if state == 'awaiting_password':
+        user_states[user_id] = None 
+        score = 0
+        feedback = []
+        if len(user_text) >= 12: score += 1
+        else: feedback.append("❌ يجب أن تكون 12 حرفاً على الأقل.")
+        if re.search(r"[A-Z]", user_text): score += 1
+        else: feedback.append("❌ أضف حرفاً كبيراً (A-Z).")
+        if re.search(r"[a-z]", user_text): score += 1
+        else: feedback.append("❌ أضف حرفاً صغيراً (a-z).")
+        if re.search(r"\d", user_text): score += 1
+        else: feedback.append("❌ أضف رقماً (0-9).")
+        if re.search(r"[!@#$%^&*(),.?\":{}|<>]", user_text): score += 1
+        else: feedback.append("❌ أضف رمزاً خاصاً (!@#$%).")
+
+        if score >= 4: result = "🟢 **كلمة مرور قوية جداً!** أحسنت."
+        elif score == 3: result = "🟡 **كلمة مرور متوسطة.** يمكنك تحسينها."
+        else: result = "🔴 **كلمة مرور ضعيفة جداً!** خطر كبير."
+            
+        msg = f"{result}\n\n**التقييم:** {score}/5\n"
+        if feedback: msg += "\n**نصائح للتحسين:**\n" + "\n".join(feedback)
+        await update.message.reply_text(msg, parse_mode='Markdown')
+        return
+
+    elif state == 'awaiting_breach_email':
+        user_states[user_id] = None
+        email = user_text.strip()
+        if not re.match(r"[^@]+@[^@]+\.[^@]+", email):
+            await update.message.reply_text("⚠️ الرجاء إرسال بريد إلكتروني صحيح.")
+            return
+        
+        status_msg = await update.message.reply_text("🔍 جاري فحص تسريب البريد الإلكتروني...")
+        try:
+            headers = {"User-Agent": "CyberSecurityBot"}
+            r = requests.get(f"https://haveibeenpwned.com/api/v3/breachedaccount/{email}?truncateResponse=false", headers=headers, timeout=10)
+            
+            if r.status_code == 200:
+                breaches = r.json()
+                breach_names = [b['Name'] for b in breaches]
+                reply = f"⚠️ **تحذير!**\nالبريد الإلكتروني `{email}` تم تسريبه في {len(breaches)} اختراق بيانات.\n\n"
+                reply += "**أسماء الاختراقات:**\n" + "\n".join([f"• {name}" for name in breach_names[:5]])
+                reply += "\n\n🔴 **نصيحة فورية:** قم بتغيير كلمة المرور الخاصة بهذا البريد فوراً."
+            elif r.status_code == 404:
+                reply = f"✅ **أخبار جيدة!**\nالبريد الإلكتروني `{email}` لم يظهر في أي اختراقات بيانات معروفة."
+            else:
+                reply = "⚠️ تعذر الاتصال بقاعدة بيانات الفحص حالياً. يمكنك زيارة [haveibeenpwned.com](https://haveibeenpwned.com) يدوياً."
+            
+            await status_msg.edit_text(reply, parse_mode='Markdown', disable_web_page_preview=True)
+        except Exception as e:
+            await status_msg.edit_text("⚠️ حدث خطأ أثناء الاتصال بخدمة الفحص.")
+        return
+
+    elif state == 'awaiting_ai':
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+        if random.randint(1, 3) == 1:
+            await show_adsun_ad(context, update.effective_chat.id, user_id, "ar")
+        ai_reply = await asyncio.to_thread(get_ai_response, user_text)
+        cleaned_reply = re.sub(r'[*#_~>]', '', ai_reply).strip()
+        await update.message.reply_text(cleaned_reply)
+        return
+
+    await update.message.reply_text("الرجاء اختيار خيار من القائمة باستخدام /start")
+
+# ============================================================
+# 6) التشغيل (يدعم Webhook للاستضافة و Polling للهاتف)
+# ============================================================
+if __name__ == '__main__':
+    print("🛡️ جاري تشغيل البوت...")
+    
+    custom_request = HTTPXRequest(connect_timeout=30.0, read_timeout=30.0, write_timeout=30.0)
+    app = ApplicationBuilder().token(TELEGRAM_TOKEN).request(custom_request).build()
+    
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CallbackQueryHandler(button_handler))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    
+    # إذا كنا على Render (يوجد RENDER_EXTERNAL_URL)، نستخدم Webhook
+    if RENDER_EXTERNAL_URL:
+        print(f"✅ يعمل بنظام Webhook على: {RENDER_EXTERNAL_URL}")
+        app.run_webhook(
+            listen="0.0.0.0",
+            port=PORT,
+            url_path=TELEGRAM_TOKEN,
+            webhook_url=f"{RENDER_EXTERNAL_URL}/{TELEGRAM_TOKEN}"
+        )
+    else:
+        # للتشغيل المحلي في Termux
+        print("✅ يعمل بنظام Polling (محلي)")
+        app.run_polling()
