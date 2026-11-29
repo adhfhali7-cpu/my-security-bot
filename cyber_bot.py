@@ -92,19 +92,21 @@ SECURITY_TIPS = [
 ]
 
 # ============================================================
-# 5) أوامر البوت والأزرار (تم جعل جميع الأزرار ملء الشاشة)
+# 5) أوامر البوت والأزرار (التنسيق المطلوب تماماً)
 # ============================================================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_states[update.effective_user.id] = None
     
-    # كل زر في سطر منفصل ليأخذ عرض الشاشة بالكامل
+    # التنسيق حسب طلبك: أزرار كاملة، ثم زرين مقسمين، ثم زر الخبير في النهاية
     keyboard = [
         [InlineKeyboardButton("💡 نصيحة أمنية", callback_data='tip')],
-        [InlineKeyboardButton("🤖 اسأل خبير الأمن", callback_data='ai_mentor')],
-        [InlineKeyboardButton("🔐 فحص كلمة المرور", callback_data='check_pass')],
-        [InlineKeyboardButton("🔍 فحص تسريب البيانات", callback_data='breach_check')],
+        [
+            InlineKeyboardButton("🔍 فحص التسريب", callback_data='breach_check'),
+            InlineKeyboardButton("🔐 فحص كلمة المرور", callback_data='check_pass')
+        ],
         [InlineKeyboardButton("📱 حماية وفحص الحسابات", callback_data='account_security')],
-        [InlineKeyboardButton("🎣 دليل كشف التصيد", callback_data='phishing')]
+        [InlineKeyboardButton("🎣 دليل كشف التصيد", callback_data='phishing')],
+        [InlineKeyboardButton("🤖 اسأل خبير الأمن", callback_data='ai_mentor')]
     ]
     reply_markup = InlineKeyboardMarkup(keyboard)
     
@@ -140,7 +142,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif action == 'account_security':
         user_states[user_id] = 'account_security_menu'
-        # جعل أزرار الحسابات أيضاً ملء الشاشة
         keyboard = [
             [InlineKeyboardButton("🟢 فحص وحماية واتساب", callback_data='secure_whatsapp')],
             [InlineKeyboardButton("🔵 فحص وحماية جوجل (Gmail)", callback_data='secure_google')],
