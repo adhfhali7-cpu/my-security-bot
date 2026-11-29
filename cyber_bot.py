@@ -17,7 +17,6 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "ضع_مفتاح_جروك_هنا")
 ADSUN_TOKEN = os.environ.get("ADSUN_TOKEN", "eac7a30978dc4384a4e71548fad9310e")
 ADSUN_BLOCK_ID = os.environ.get("ADSUN_BLOCK_ID", "50317")
 
-# رابط الاستضافة (يُضاف تلقائياً من Render)
 RENDER_EXTERNAL_URL = os.environ.get("RENDER_EXTERNAL_URL")
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -49,7 +48,7 @@ async def show_adsun_ad(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_i
         logging.error(f"Ads Error: {e}")
 
 # ============================================================
-# 3) دالة الذكاء الاصطناعي (خبير الأمن السيبراني)
+# 3) دالة الذكاء الاصطناعي (خبير الأمن)
 # ============================================================
 def get_ai_response(user_text):
     system_prompt = (
@@ -93,19 +92,17 @@ SECURITY_TIPS = [
 ]
 
 # ============================================================
-# 5) أوامر البوت والأزرار (تم التعديل لتوسيط الأزرار)
+# 5) أوامر البوت والأزرار (تم جعل جميع الأزرار ملء الشاشة)
 # ============================================================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_states[update.effective_user.id] = None
     
-    # تنسيق الأزرار: أزرار مفردة تظهر في المنتصف، وأزرار مزدوجة تتقاسم المساحة
+    # كل زر في سطر منفصل ليأخذ عرض الشاشة بالكامل
     keyboard = [
         [InlineKeyboardButton("💡 نصيحة أمنية", callback_data='tip')],
         [InlineKeyboardButton("🤖 اسأل خبير الأمن", callback_data='ai_mentor')],
-        [
-            InlineKeyboardButton("🔐 فحص كلمة المرور", callback_data='check_pass'),
-            InlineKeyboardButton("🔍 فحص التسريب", callback_data='breach_check')
-        ],
+        [InlineKeyboardButton("🔐 فحص كلمة المرور", callback_data='check_pass')],
+        [InlineKeyboardButton("🔍 فحص تسريب البيانات", callback_data='breach_check')],
         [InlineKeyboardButton("📱 حماية وفحص الحسابات", callback_data='account_security')],
         [InlineKeyboardButton("🎣 دليل كشف التصيد", callback_data='phishing')]
     ]
@@ -143,6 +140,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif action == 'account_security':
         user_states[user_id] = 'account_security_menu'
+        # جعل أزرار الحسابات أيضاً ملء الشاشة
         keyboard = [
             [InlineKeyboardButton("🟢 فحص وحماية واتساب", callback_data='secure_whatsapp')],
             [InlineKeyboardButton("🔵 فحص وحماية جوجل (Gmail)", callback_data='secure_google')],
@@ -160,7 +158,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user_states[user_id] = 'awaiting_ai'
         await query.message.reply_text("🤖 أنا خبير الأمن السيبراني. تفضل بطرح سؤالك في الحماية الرقمية أو الاختراق الأخلاقي، وسأجيبك فوراً.")
 
-    # --- الأزرار الفرعية لفحص الحسابات ---
     elif action == 'secure_whatsapp':
         wa_text = (
             "🟢 **فحص وحماية واتساب:**\n\n"
@@ -281,7 +278,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("الرجاء اختيار خيار من القائمة باستخدام /start")
 
 # ============================================================
-# 6) التشغيل (Webhook للاستضافة و Polling للهاتف)
+# 6) التشغيل
 # ============================================================
 if __name__ == '__main__':
     print("🛡️ جاري تشغيل البوت...")
@@ -293,7 +290,6 @@ if __name__ == '__main__':
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     
-    # إذا كنا على Render (يوجد RENDER_EXTERNAL_URL)، نستخدم Webhook
     if RENDER_EXTERNAL_URL:
         print(f"✅ يعمل بنظام Webhook على: {RENDER_EXTERNAL_URL}")
         app.run_webhook(
@@ -303,6 +299,5 @@ if __name__ == '__main__':
             webhook_url=f"{RENDER_EXTERNAL_URL}/{TELEGRAM_TOKEN}"
         )
     else:
-        # للتشغيل المحلي في Termux
         print("✅ يعمل بنظام Polling (محلي)")
         app.run_polling()
