@@ -5,6 +5,7 @@ import asyncio
 import re
 import random
 import httpx
+import json
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 from telegram.request import HTTPXRequest
@@ -17,6 +18,9 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "ضع_مفتاح_جروك_هنا")
 ADSUN_TOKEN = os.environ.get("ADSUN_TOKEN", "eac7a30978dc4384a4e71548fad9310e")
 ADSUN_BLOCK_ID = os.environ.get("ADSUN_BLOCK_ID", "50317")
 
+# ⚠️ ضع الآي دي الخاص بك هنا (الرقم الذي أرسلته سابقاً)
+ADMIN_ID = 8204580829 
+
 RENDER_EXTERNAL_URL = os.environ.get("RENDER_EXTERNAL_URL")
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -24,7 +28,30 @@ logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s
 user_states = {}
 
 # ============================================================
-# 2) دالة إرسال الإعلان (Adsun)
+# 2) نظام حفظ وإحصاء المستخدمين
+# ============================================================
+USERS_FILE = "users.json"
+
+def load_users():
+    if os.path.exists(USERS_FILE):
+        try:
+            with open(USERS_FILE, "r") as f:
+                return set(json.load(f))
+        except:
+            return set()
+    return set()
+
+def save_user(user_id):
+    users = load_users()
+    if user_id not in users:
+        users.add(user_id)
+        with open(USERS_FILE, "w") as f:
+            json.dump(list(users), f)
+        return True
+    return False
+
+# ============================================================
+# 3) دالة إرسال الإعلان (Adsun)
 # ============================================================
 async def show_adsun_ad(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int, language: str = "ar"):
     params = {"tgid": user_id, "blockid": ADSUN_BLOCK_ID, "language": language, "token": ADSUN_TOKEN}
@@ -48,7 +75,7 @@ async def show_adsun_ad(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_i
         logging.error(f"Ads Error: {e}")
 
 # ============================================================
-# 3) دالة الذكاء الاصطناعي (مع منع الرموز تماماً)
+# 4) دالة الذكاء الاصطناعي (خبير الأمن)
 # ============================================================
 def get_ai_response(user_text):
     system_prompt = (
@@ -59,8 +86,7 @@ def get_ai_response(user_text):
         "3. نطاق تخصصك: الأمن السيبراني، حماية الخصوصية، التصيد، كلمات المرور، الاختراق الأخلاقي.\n"
         "4. إذا سُئلت عن موضوع خارج النطاق، اعتذر بلطف وقل: 'عذراً، تخصصي يقتصر على الأمن السيبراني.'\n"
         "5. لا تقدم أكواد اختراق. أجب بالعربية بأسلوب مبسط ومفيد.\n"
-        "6. تنبيه هام جداً: لا تستخدم أي رموز إطلاقاً في إجابتك (لا نجوم *، لا هاشتاج #، لا شرطات -، لا خطوط فاصلة ---، لا رموز برمجية). "
-        "استخدم فقط النص العادي، الإيموجي، وضغط زر Enter (الأسطر الجديدة) لتنظيم إجابتك بشكل جميل ومرتب."
+        "6. تنبيه هام جداً: لا تستخدم أي رموز إطلاقاً في إجابتك (لا نجوم *، لا هاشتاج #، لا شرطات -، لا خطوط فاصلة ---). استخدم فقط النص العادي والإيموجي."
     )
     headers = {"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"}
     data = {"model": "openai/gpt-oss-120b", "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_text}], "max_tokens": 1000}
@@ -72,7 +98,7 @@ def get_ai_response(user_text):
         return f"⚠️ حدث خطأ في الاتصال بالخبير."
 
 # ============================================================
-# 4) قاعدة بيانات النصائح الأمنية
+# 5) قاعدة بيانات النصائح الأمنية
 # ============================================================
 SECURITY_TIPS = [
     "لا تستخدم نفس كلمة المرور في أكثر من حساب.",
@@ -93,10 +119,15 @@ SECURITY_TIPS = [
 ]
 
 # ============================================================
-# 5) أوامر البوت والأزرار
+# 6) أوامر البوت والأزرار
 # ============================================================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_states[update.effective_user.id] = None
+    user_id = update.effective_user.id
+    user_states[user_id] = None
+    
+    # حفظ المستخدم الجديد
+    save_user(user_id)
+    total_users = len(load_users())
     
     keyboard = [
         [InlineKeyboardButton("💡 نصيحة أمنية", callback_data='tip')],
@@ -114,13 +145,34 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "🛡️ **مرحباً بك في أكاديمية الأمن السيبراني** 🛡️\n\n"
         "أنا خبيرك في الحماية الرقمية. اختر أحد الخيارات أدناه لتبدأ رحلة تأمين نفسك:"
     )
+    
+    # إظهار العداد لك فقط (إذا كان الآي دي يطابق آي دي الأدمن)
+    if user_id == ADMIN_ID:
+        welcome_text = (
+            f"👑 **أهلاً بك يا مدير البوت** 👑\n"
+            f"📊 **إجمالي المستخدمين: `{total_users}`**\n\n"
+            "🛡️ اختر أحد الخيارات أدناه:"
+        )
+
     await update.message.reply_text(welcome_text, reply_markup=reply_markup, parse_mode='Markdown')
+
+# أمر خاص للأدمن لمعرفة العدد في أي وقت
+async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id == ADMIN_ID:
+        total_users = len(load_users())
+        await update.message.reply_text(f"📊 **إحصائيات البوت:**\n\n👥 إجمالي المستخدمين: `{total_users}`", parse_mode='Markdown')
+    else:
+        # تجاهل الأمر إذا كان من شخص عادي
+        pass
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     action = query.data
     user_id = query.from_user.id
+
+    # التأكد من حفظ المستخدم حتى لو ضغط زر بدون /start
+    save_user(user_id)
 
     if action == 'tip':
         await query.message.reply_text(f"💡 **نصيحة أمنية:**\n\n{random.choice(SECURITY_TIPS)}", parse_mode='Markdown')
@@ -214,6 +266,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.message.from_user.id
     user_text = update.message.text
     state = user_states.get(user_id)
+    
+    save_user(user_id)
 
     if state == 'awaiting_password':
         user_states[user_id] = None 
@@ -274,9 +328,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         ai_reply = await asyncio.to_thread(get_ai_response, user_text)
         
-        # دالة التنظيف القوية (إزالة النجوم، الشرطات، المربعات، والفواصل)
         cleaned_reply = re.sub(r'[*#_~>\-]', '', ai_reply) 
-        cleaned_reply = re.sub(r'\n{3,}', '\n\n', cleaned_reply).strip() # تقليل الفراغات الزائدة
+        cleaned_reply = re.sub(r'\n{3,}', '\n\n', cleaned_reply).strip()
         
         await update.message.reply_text(cleaned_reply)
         return
@@ -284,7 +337,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("الرجاء اختيار خيار من القائمة باستخدام /start")
 
 # ============================================================
-# 6) التشغيل
+# 7) التشغيل
 # ============================================================
 if __name__ == '__main__':
     print("🛡️ جاري تشغيل البوت...")
@@ -293,6 +346,7 @@ if __name__ == '__main__':
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).request(custom_request).build()
     
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("stats", stats)) # أمر الإحصائيات
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     
