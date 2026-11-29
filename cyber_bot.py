@@ -10,15 +10,14 @@ from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandle
 from telegram.request import HTTPXRequest
 
 # ============================================================
-# 1) الإعدادات والمفاتيح (سيتم قراءتها من إعدادات Render)
+# 1) الإعدادات والمفاتيح (سيتم قراءتها من بيئة Render)
 # ============================================================
-# إذا لم يجدها في بيئة Render، سيستخدم القيم الافتراضية (للتجربة المحلية)
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "ضع_التوكن_هنا")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "ضع_مفتاح_جروك_هنا")
 ADSUN_TOKEN = os.environ.get("ADSUN_TOKEN", "eac7a30978dc4384a4e71548fad9310e")
 ADSUN_BLOCK_ID = os.environ.get("ADSUN_BLOCK_ID", "50317")
 
-# رابط الاستضافة (سيتم إضافته تلقائياً من Render)
+# رابط الاستضافة (يُضاف تلقائياً من Render)
 RENDER_EXTERNAL_URL = os.environ.get("RENDER_EXTERNAL_URL")
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -26,7 +25,7 @@ logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s
 user_states = {}
 
 # ============================================================
-# 2) دالة إرسال الإعلان
+# 2) دالة إرسال الإعلان (Adsun)
 # ============================================================
 async def show_adsun_ad(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int, language: str = "ar"):
     params = {"tgid": user_id, "blockid": ADSUN_BLOCK_ID, "language": language, "token": ADSUN_TOKEN}
@@ -50,7 +49,7 @@ async def show_adsun_ad(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_i
         logging.error(f"Ads Error: {e}")
 
 # ============================================================
-# 3) دالة الذكاء الاصطناعي (خبير الأمن)
+# 3) دالة الذكاء الاصطناعي (خبير الأمن السيبراني)
 # ============================================================
 def get_ai_response(user_text):
     system_prompt = (
@@ -94,19 +93,24 @@ SECURITY_TIPS = [
 ]
 
 # ============================================================
-# 5) أوامر البوت والأزرار
+# 5) أوامر البوت والأزرار (تم التعديل لتوسيط الأزرار)
 # ============================================================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_states[update.effective_user.id] = None
+    
+    # تنسيق الأزرار: أزرار مفردة تظهر في المنتصف، وأزرار مزدوجة تتقاسم المساحة
     keyboard = [
         [InlineKeyboardButton("💡 نصيحة أمنية", callback_data='tip')],
-        [InlineKeyboardButton("🔐 فحص قوة كلمة المرور", callback_data='check_pass')],
-        [InlineKeyboardButton("🎣 دليل كشف التصيد", callback_data='phishing')],
+        [InlineKeyboardButton("🤖 اسأل خبير الأمن", callback_data='ai_mentor')],
+        [
+            InlineKeyboardButton("🔐 فحص كلمة المرور", callback_data='check_pass'),
+            InlineKeyboardButton("🔍 فحص التسريب", callback_data='breach_check')
+        ],
         [InlineKeyboardButton("📱 حماية وفحص الحسابات", callback_data='account_security')],
-        [InlineKeyboardButton("🔍 فحص تسريب البيانات", callback_data='breach_check')],
-        [InlineKeyboardButton("🤖 اسأل خبير الأمن", callback_data='ai_mentor')]
+        [InlineKeyboardButton("🎣 دليل كشف التصيد", callback_data='phishing')]
     ]
     reply_markup = InlineKeyboardMarkup(keyboard)
+    
     welcome_text = (
         "🛡️ **مرحباً بك في أكاديمية الأمن السيبراني** 🛡️\n\n"
         "أنا خبيرك في الحماية الرقمية. اختر أحد الخيارات أدناه لتبدأ رحلة تأمين نفسك:"
@@ -277,7 +281,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("الرجاء اختيار خيار من القائمة باستخدام /start")
 
 # ============================================================
-# 6) التشغيل (يدعم Webhook للاستضافة و Polling للهاتف)
+# 6) التشغيل (Webhook للاستضافة و Polling للهاتف)
 # ============================================================
 if __name__ == '__main__':
     print("🛡️ جاري تشغيل البوت...")
