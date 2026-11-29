@@ -48,18 +48,19 @@ async def show_adsun_ad(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_i
         logging.error(f"Ads Error: {e}")
 
 # ============================================================
-# 3) دالة الذكاء الاصطناعي (خبير الأمن)
+# 3) دالة الذكاء الاصطناعي (مع منع الرموز تماماً)
 # ============================================================
 def get_ai_response(user_text):
     system_prompt = (
         "أنت 'خبير أمن سيبراني' بشري محترف. "
-        "قواعد صارمة:\n"
+        "قواعد صارمة جداً:\n"
         "1. لا تقل أبداً أنك ذكاء اصطناعي أو بوت. أنت إنسان خبير.\n"
         "2. إذا سُئلت (من أنت؟)، أجب: 'أنا خبير أمن سيبراني، مهمتي حمايتك وتوعيتك.'\n"
         "3. نطاق تخصصك: الأمن السيبراني، حماية الخصوصية، التصيد، كلمات المرور، الاختراق الأخلاقي.\n"
         "4. إذا سُئلت عن موضوع خارج النطاق، اعتذر بلطف وقل: 'عذراً، تخصصي يقتصر على الأمن السيبراني.'\n"
         "5. لا تقدم أكواد اختراق. أجب بالعربية بأسلوب مبسط ومفيد.\n"
-        "6. إذا سألك المستخدم 'هل حسابي مخترق؟'، أرشده إلى الخيارات الموجودة في البوت."
+        "6. تنبيه هام جداً: لا تستخدم أي رموز إطلاقاً في إجابتك (لا نجوم *، لا هاشتاج #، لا شرطات -، لا خطوط فاصلة ---، لا رموز برمجية). "
+        "استخدم فقط النص العادي، الإيموجي، وضغط زر Enter (الأسطر الجديدة) لتنظيم إجابتك بشكل جميل ومرتب."
     )
     headers = {"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"}
     data = {"model": "openai/gpt-oss-120b", "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_text}], "max_tokens": 1000}
@@ -92,12 +93,11 @@ SECURITY_TIPS = [
 ]
 
 # ============================================================
-# 5) أوامر البوت والأزرار (التنسيق المطلوب تماماً)
+# 5) أوامر البوت والأزرار
 # ============================================================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_states[update.effective_user.id] = None
     
-    # التنسيق حسب طلبك: أزرار كاملة، ثم زرين مقسمين، ثم زر الخبير في النهاية
     keyboard = [
         [InlineKeyboardButton("💡 نصيحة أمنية", callback_data='tip')],
         [
@@ -271,8 +271,13 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
         if random.randint(1, 3) == 1:
             await show_adsun_ad(context, update.effective_chat.id, user_id, "ar")
+        
         ai_reply = await asyncio.to_thread(get_ai_response, user_text)
-        cleaned_reply = re.sub(r'[*#_~>]', '', ai_reply).strip()
+        
+        # دالة التنظيف القوية (إزالة النجوم، الشرطات، المربعات، والفواصل)
+        cleaned_reply = re.sub(r'[*#_~>\-]', '', ai_reply) 
+        cleaned_reply = re.sub(r'\n{3,}', '\n\n', cleaned_reply).strip() # تقليل الفراغات الزائدة
+        
         await update.message.reply_text(cleaned_reply)
         return
 
