@@ -11,14 +11,13 @@ from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandle
 from telegram.request import HTTPXRequest
 
 # ============================================================
-# 1) الإعدادات والمفاتيح (سيتم قراءتها من بيئة Render)
+# 1) الإعدادات والمفاتيح
 # ============================================================
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "ضع_التوكن_هنا")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "ضع_مفتاح_جروك_هنا")
 ADSUN_TOKEN = os.environ.get("ADSUN_TOKEN", "eac7a30978dc4384a4e71548fad9310e")
 ADSUN_BLOCK_ID = os.environ.get("ADSUN_BLOCK_ID", "50317")
 
-# ⚠️ ضع الآي دي الخاص بك هنا (الرقم الذي أرسلته سابقاً)
 ADMIN_ID = 8204580829 
 
 RENDER_EXTERNAL_URL = os.environ.get("RENDER_EXTERNAL_URL")
@@ -75,7 +74,7 @@ async def show_adsun_ad(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_i
         logging.error(f"Ads Error: {e}")
 
 # ============================================================
-# 4) دالة الذكاء الاصطناعي (خبير الأمن)
+# 4) دالة الذكاء الاصطناعي
 # ============================================================
 def get_ai_response(user_text):
     system_prompt = (
@@ -86,7 +85,7 @@ def get_ai_response(user_text):
         "3. نطاق تخصصك: الأمن السيبراني، حماية الخصوصية، التصيد، كلمات المرور، الاختراق الأخلاقي.\n"
         "4. إذا سُئلت عن موضوع خارج النطاق، اعتذر بلطف وقل: 'عذراً، تخصصي يقتصر على الأمن السيبراني.'\n"
         "5. لا تقدم أكواد اختراق. أجب بالعربية بأسلوب مبسط ومفيد.\n"
-        "6. تنبيه هام جداً: لا تستخدم أي رموز إطلاقاً في إجابتك (لا نجوم *، لا هاشتاج #، لا شرطات -، لا خطوط فاصلة ---). استخدم فقط النص العادي والإيموجي."
+        "6. تنبيه هام جداً: لا تستخدم أي رموز إطلاقاً في إجابتك (لا نجوم *، لا هاشتاج #، لا شرطات -). استخدم فقط النص العادي والإيموجي."
     )
     headers = {"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"}
     data = {"model": "openai/gpt-oss-120b", "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_text}], "max_tokens": 1000}
@@ -125,7 +124,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     user_states[user_id] = None
     
-    # حفظ المستخدم الجديد
     save_user(user_id)
     total_users = len(load_users())
     
@@ -146,7 +144,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "أنا خبيرك في الحماية الرقمية. اختر أحد الخيارات أدناه لتبدأ رحلة تأمين نفسك:"
     )
     
-    # إظهار العداد لك فقط (إذا كان الآي دي يطابق آي دي الأدمن)
     if user_id == ADMIN_ID:
         welcome_text = (
             f"👑 **أهلاً بك يا مدير البوت** 👑\n"
@@ -156,14 +153,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(welcome_text, reply_markup=reply_markup, parse_mode='Markdown')
 
-# أمر خاص للأدمن لمعرفة العدد في أي وقت
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id == ADMIN_ID:
         total_users = len(load_users())
         await update.message.reply_text(f"📊 **إحصائيات البوت:**\n\n👥 إجمالي المستخدمين: `{total_users}`", parse_mode='Markdown')
-    else:
-        # تجاهل الأمر إذا كان من شخص عادي
-        pass
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -171,7 +164,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     action = query.data
     user_id = query.from_user.id
 
-    # التأكد من حفظ المستخدم حتى لو ضغط زر بدون /start
     save_user(user_id)
 
     if action == 'tip':
@@ -186,9 +178,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "🎣 **كيف تكتشف رسالة التصيد (Phishing)؟**\n\n"
             "1️⃣ **المرسل مجهول أو مشبوه**: تحقق من عنوان البريد الإلكتروني بدقة.\n"
             "2️⃣ **لغة التهديد أو الاستعجال**: مثل 'حسابك سيُغلق خلال 24 ساعة! اضغط هنا فوراً'.\n"
-            "3️⃣ **روابط مزيفة**: مرر الماوس فوق الرابط لترى الرابط الحقيقي، هل هو `faceb00k.com` بدلاً من `facebook.com`؟\n"
+            "3️⃣ **روابط مزيفة**: مرر الماوس فوق الرابط لترى الرابط الحقيقي.\n"
             "4️⃣ **أخطاء إملائية**: الشركات الكبرى لا ترسل رسائل مليئة بالأخطاء.\n\n"
-            "🛡️ **القاعدة الذهبية**: لا تضغط على أي رابط من رسالة تطلب منك بياناتك. ادخل للموقع بنفسك."
+            "🛡️ **القاعدة الذهبية**: لا تضغط على أي رابط من رسالة تطلب منك بياناتك."
         )
         await query.message.reply_text(phishing_text, parse_mode='Markdown')
 
@@ -205,11 +197,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif action == 'breach_check':
         user_states[user_id] = 'awaiting_breach_email'
-        await query.message.reply_text("🔍 أرسل لي بريدك الإلكتروني (Email) الآن، وسأخبرك إن كان قد تسرب في اختراقات بيانات سابقة.")
+        await query.message.reply_text("🔍 أرسل لي بريدك الإلكتروني (Email) الآن، وسأخبرك إن كان قد تسرب.")
 
     elif action == 'ai_mentor':
         user_states[user_id] = 'awaiting_ai'
-        await query.message.reply_text("🤖 أنا خبير الأمن السيبراني. تفضل بطرح سؤالك في الحماية الرقمية أو الاختراق الأخلاقي، وسأجيبك فوراً.")
+        await query.message.reply_text("🤖 أنا خبير الأمن السيبراني. تفضل بطرح سؤالك في الحماية الرقمية، وسأجيبك فوراً.")
 
     elif action == 'secure_whatsapp':
         wa_text = (
@@ -217,9 +209,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "**1. فحص الأجهزة المرتبطة (هل حسابك مخترق؟):**\n"
             "افتح واتساب > الإعدادات > **الأجهزة المرتبطة (Linked Devices)**. راجع القائمة، إذا وجدت جهازاً لا تعرفه، اضغط عليه واختر **تسجيل الخروج (Log Out)** فوراً.\n\n"
             "**2. تفعيل التحقق بخطوتين (2FA):**\n"
-            "اذهب إلى الإعدادات > الحساب > **التحقق بخطوتين** > تفعيل. أنشئ رمز PIN مكون من 6 أرقام.\n\n"
-            "**3. إضافة بريد إلكتروني للاسترداد:**\n"
-            "في إعدادات الحساب، أضف بريدك الإلكتروني لاستعادة حسابك إذا فقدت هاتفك."
+            "اذهب إلى الإعدادات > الحساب > **التحقق بخطوتين** > تفعيل. أنشئ رمز PIN مكون من 6 أرقام."
         )
         await query.message.reply_text(wa_text, parse_mode='Markdown')
 
@@ -228,9 +218,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "🔵 **فحص وحماية حساب جوجل (Gmail):**\n\n"
             "**1. فحص الجلسات النشطة:**\n"
             "افتح [myaccount.google.com/security](https://myaccount.google.com/security) > ابحث عن **الأجهزة التي سجلت الدخول إليها**. إذا وجدت جهازاً لا تعرفه، اختر **تسجيل الخروج**.\n\n"
-            "**2. فحص كلمات المرور المسربة:**\n"
-            "في نفس الصفحة، ابحث عن **فحص كلمة المرور**.\n\n"
-            "**3. تفعيل التحقق بخطوتين:**\n"
+            "**2. تفعيل التحقق بخطوتين:**\n"
             "اذهب إلى **الأمان** > **التحقق بخطوتين** وقم بتفعيله."
         )
         await query.message.reply_text(google_text, parse_mode='Markdown', disable_web_page_preview=True)
@@ -241,9 +229,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "**1. فحص الجلسات النشطة:**\n"
             "اذهب إلى الإعدادات > **مركز الحسابات** > **كلمة المرور والأمان** > **أين سجلت الدخول**. راجع الأجهزة، وسجل الخروج من أي جهاز لا تعرفه.\n\n"
             "**2. تفعيل المصادقة الثنائية:**\n"
-            "في نفس القسم، اختر **المصادقة الثنائية** وقم بتفعيلها.\n\n"
-            "**3. مراجعة سجل النشاط:**\n"
-            "تحقق من المنشورات والإعجابات الأخيرة. إذا وجدت شيئاً لم تقم به، فهذا يعني أن حسابك مخترق."
+            "في نفس القسم، اختر **المصادقة الثنائية** وقم بتفعيلها."
         )
         await query.message.reply_text(fb_text, parse_mode='Markdown')
 
@@ -253,9 +239,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "**1. فحص الجلسات النشطة:**\n"
             "اذهب إلى الملف الشخصي > القائمة (☰) > **مركز الحسابات** > **كلمة المرور والأمان** > **أين سجلت الدخول**. سجل الخروج من أي جهاز غير معروف.\n\n"
             "**2. تفعيل المصادقة الثنائية:**\n"
-            "في نفس القسم، قم بتفعيل **المصادقة الثنائية**.\n\n"
-            "**3. تحقق من البريد الإلكتروني ورقم الهاتف:**\n"
-            "تأكد من أن بريدك الإلكتروني ورقم هاتفك المرتبطين بالحساب هما الخاصان بك."
+            "في نفس القسم، قم بتفعيل **المصادقة الثنائية**."
         )
         await query.message.reply_text(ig_text, parse_mode='Markdown')
 
@@ -301,17 +285,25 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         
         status_msg = await update.message.reply_text("🔍 جاري فحص تسريب البريد الإلكتروني...")
-        try:
+        
+        # --- إصلاح التجميد: استخدام asyncio.to_thread للاتصال بالخادم ---
+        def check_pwned(email_addr):
             headers = {"User-Agent": "CyberSecurityBot"}
-            r = requests.get(f"https://haveibeenpwned.com/api/v3/breachedaccount/{email}?truncateResponse=false", headers=headers, timeout=10)
-            
-            if r.status_code == 200:
+            try:
+                return requests.get(f"https://haveibeenpwned.com/api/v3/breachedaccount/{email_addr}?truncateResponse=false", headers=headers, timeout=10)
+            except:
+                return None
+        
+        r = await asyncio.to_thread(check_pwned, email)
+        
+        try:
+            if r and r.status_code == 200:
                 breaches = r.json()
                 breach_names = [b['Name'] for b in breaches]
                 reply = f"⚠️ **تحذير!**\nالبريد الإلكتروني `{email}` تم تسريبه في {len(breaches)} اختراق بيانات.\n\n"
                 reply += "**أسماء الاختراقات:**\n" + "\n".join([f"• {name}" for name in breach_names[:5]])
                 reply += "\n\n🔴 **نصيحة فورية:** قم بتغيير كلمة المرور الخاصة بهذا البريد فوراً."
-            elif r.status_code == 404:
+            elif r and r.status_code == 404:
                 reply = f"✅ **أخبار جيدة!**\nالبريد الإلكتروني `{email}` لم يظهر في أي اختراقات بيانات معروفة."
             else:
                 reply = "⚠️ تعذر الاتصال بقاعدة بيانات الفحص حالياً. يمكنك زيارة [haveibeenpwned.com](https://haveibeenpwned.com) يدوياً."
@@ -326,6 +318,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if random.randint(1, 3) == 1:
             await show_adsun_ad(context, update.effective_chat.id, user_id, "ar")
         
+        # جلب الرد من الذكاء الاصطناعي في الخلفية دون تجميد البوت
         ai_reply = await asyncio.to_thread(get_ai_response, user_text)
         
         cleaned_reply = re.sub(r'[*#_~>\-]', '', ai_reply) 
@@ -337,16 +330,18 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("الرجاء اختيار خيار من القائمة باستخدام /start")
 
 # ============================================================
-# 7) التشغيل
+# 7) التشغيل (مع تفعيل المعالجة المتزامنة)
 # ============================================================
 if __name__ == '__main__':
     print("🛡️ جاري تشغيل البوت...")
     
     custom_request = HTTPXRequest(connect_timeout=30.0, read_timeout=30.0, write_timeout=30.0)
-    app = ApplicationBuilder().token(TELEGRAM_TOKEN).request(custom_request).build()
+    
+    # ⚠️ هنا السطر الأهم: إضافة concurrent_updates(True) ليعمل البوت لكل المستخدمين في نفس الوقت
+    app = ApplicationBuilder().token(TELEGRAM_TOKEN).request(custom_request).concurrent_updates(True).build()
     
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("stats", stats)) # أمر الإحصائيات
+    app.add_handler(CommandHandler("stats", stats))
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     
