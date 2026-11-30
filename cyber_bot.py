@@ -19,7 +19,7 @@ ADSUN_TOKEN = os.environ.get("ADSUN_TOKEN", "eac7a30978dc4384a4e71548fad9310e")
 ADSUN_BLOCK_ID = os.environ.get("ADSUN_BLOCK_ID", "50317")
 
 ADMIN_ID = 8204580829 
-CHANNEL_USERNAME = "@Cyber_Securtiy1" # اسم قناتك هنا
+CHANNEL_USERNAME = "@Cyber_Securtiy1"
 
 RENDER_EXTERNAL_URL = os.environ.get("RENDER_EXTERNAL_URL")
 PORT = int(os.environ.get("PORT", 8080))
@@ -141,6 +141,8 @@ def get_main_keyboard():
         ],
         [InlineKeyboardButton("📱 حماية وفحص الحسابات", callback_data='account_security')],
         [InlineKeyboardButton("🎣 دليل كشف التصيد", callback_data='phishing')],
+        # هنا تم تحويل الزر إلى رابط مباشر للبوت الآخر
+        [InlineKeyboardButton("🔒 أدوات الهكر الأخلاقي", url="https://t.me/Ameer54rBot")],
         [InlineKeyboardButton("🤖 اسأل خبير الأمن", callback_data='ai_mentor')]
     ]
     return InlineKeyboardMarkup(keyboard)
@@ -148,7 +150,6 @@ def get_main_keyboard():
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     
-    # فحص الاشتراك أولاً
     if not await is_subscribed(user_id, context):
         keyboard = [
             [InlineKeyboardButton("📢 اشترك في القناة", url=f"https://t.me/{CHANNEL_USERNAME.strip('@')}")],
@@ -163,7 +164,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # إذا كان مشتركاً، أكمل الترحيب الطبيعي
     user_states[user_id] = None
     save_user(user_id)
     total_users = len(load_users())
@@ -188,7 +188,6 @@ async def check_sub_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await query.answer()
     
     if await is_subscribed(query.from_user.id, context):
-        # تم الاشتراك بنجاح
         await query.message.delete()
         save_user(query.from_user.id)
         await query.message.reply_text(
@@ -197,7 +196,6 @@ async def check_sub_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             parse_mode='Markdown'
         )
     else:
-        # لم يشترك بعد
         await query.answer("❌ لم تشترك في القناة بعد! يرجى الاشتراك أولاً.", show_alert=True)
 
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -208,7 +206,6 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     
-    # فحص الاشتراك لحماية الأزرار من التخطي
     if not await is_subscribed(query.from_user.id, context):
         await query.answer("⛔ يجب الاشتراك في القناة أولاً!", show_alert=True)
         return
@@ -302,7 +299,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.message.from_user.id
     
-    # حماية الرسائل النصية من التخطي
     if not await is_subscribed(user_id, context):
         keyboard = [
             [InlineKeyboardButton("📢 اشترك في القناة", url=f"https://t.me/{CHANNEL_USERNAME.strip('@')}")],
@@ -404,8 +400,8 @@ if __name__ == '__main__':
     
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("stats", stats))
-    app.add_handler(CallbackQueryHandler(check_sub_callback, pattern='^check_sub$')) # معالج زر التحقق
-    app.add_handler(CallbackQueryHandler(button_handler)) # معالج باقي الأزرار
+    app.add_handler(CallbackQueryHandler(check_sub_callback, pattern='^check_sub$'))
+    app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     
     if RENDER_EXTERNAL_URL:
