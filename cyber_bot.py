@@ -19,6 +19,7 @@ ADSUN_TOKEN = os.environ.get("ADSUN_TOKEN", "eac7a30978dc4384a4e71548fad9310e")
 ADSUN_BLOCK_ID = os.environ.get("ADSUN_BLOCK_ID", "50317")
 
 ADMIN_ID = 8204580829 
+CHANNEL_USERNAME = "@Cyber_Securtiy1" # اسم قناتك هنا
 
 RENDER_EXTERNAL_URL = os.environ.get("RENDER_EXTERNAL_URL")
 PORT = int(os.environ.get("PORT", 8080))
@@ -50,7 +51,18 @@ def save_user(user_id):
     return False
 
 # ============================================================
-# 3) دالة إرسال الإعلان (Adsun)
+# 3) دالة التحقق من الاشتراك في القناة
+# ============================================================
+async def is_subscribed(user_id: int, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    try:
+        member = await context.bot.get_chat_member(chat_id=CHANNEL_USERNAME, user_id=user_id)
+        return member.status in ['member', 'administrator', 'creator']
+    except Exception as e:
+        logging.error(f"Error checking subscription: {e}")
+        return False
+
+# ============================================================
+# 4) دالة إرسال الإعلان (Adsun)
 # ============================================================
 async def show_adsun_ad(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int, language: str = "ar"):
     params = {"tgid": user_id, "blockid": ADSUN_BLOCK_ID, "language": language, "token": ADSUN_TOKEN}
@@ -74,7 +86,7 @@ async def show_adsun_ad(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_i
         logging.error(f"Ads Error: {e}")
 
 # ============================================================
-# 4) دالة الذكاء الاصطناعي
+# 5) دالة الذكاء الاصطناعي
 # ============================================================
 def get_ai_response(user_text):
     system_prompt = (
@@ -97,7 +109,7 @@ def get_ai_response(user_text):
         return f"⚠️ حدث خطأ في الاتصال بالخبير."
 
 # ============================================================
-# 5) قاعدة بيانات النصائح الأمنية
+# 6) قاعدة بيانات النصائح الأمنية
 # ============================================================
 SECURITY_TIPS = [
     "لا تستخدم نفس كلمة المرور في أكثر من حساب.",
@@ -118,15 +130,9 @@ SECURITY_TIPS = [
 ]
 
 # ============================================================
-# 6) أوامر البوت والأزرار
+# 7) أوامر البوت والأزرار
 # ============================================================
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    user_states[user_id] = None
-    
-    save_user(user_id)
-    total_users = len(load_users())
-    
+def get_main_keyboard():
     keyboard = [
         [InlineKeyboardButton("💡 نصيحة أمنية", callback_data='tip')],
         [
@@ -137,8 +143,32 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("🎣 دليل كشف التصيد", callback_data='phishing')],
         [InlineKeyboardButton("🤖 اسأل خبير الأمن", callback_data='ai_mentor')]
     ]
-    reply_markup = InlineKeyboardMarkup(keyboard)
+    return InlineKeyboardMarkup(keyboard)
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
     
+    # فحص الاشتراك أولاً
+    if not await is_subscribed(user_id, context):
+        keyboard = [
+            [InlineKeyboardButton("📢 اشترك في القناة", url=f"https://t.me/{CHANNEL_USERNAME.strip('@')}")],
+            [InlineKeyboardButton("✅ تحقق من الاشتراك", callback_data='check_sub')]
+        ]
+        await update.message.reply_text(
+            "⛔ **عذراً عزيزي،**\n\n"
+            "للاستفادة من البوت، يجب عليك الاشتراك في قناتنا أولاً.\n"
+            "اضغط على زر الاشتراك أدناه، ثم اضغط 'تحقق'.",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+            parse_mode='Markdown'
+        )
+        return
+
+    # إذا كان مشتركاً، أكمل الترحيب الطبيعي
+    user_states[user_id] = None
+    save_user(user_id)
+    total_users = len(load_users())
+    
+    reply_markup = get_main_keyboard()
     welcome_text = (
         "🛡️ **مرحباً بك في أكاديمية الأمن السيبراني** 🛡️\n\n"
         "أنا خبيرك في الحماية الرقمية. اختر أحد الخيارات أدناه لتبدأ رحلة تأمين نفسك:"
@@ -153,6 +183,23 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(welcome_text, reply_markup=reply_markup, parse_mode='Markdown')
 
+async def check_sub_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    
+    if await is_subscribed(query.from_user.id, context):
+        # تم الاشتراك بنجاح
+        await query.message.delete()
+        save_user(query.from_user.id)
+        await query.message.reply_text(
+            "✅ **شكراً لاشتراكك!**\nيمكنك الآن استخدام البوت.",
+            reply_markup=get_main_keyboard(),
+            parse_mode='Markdown'
+        )
+    else:
+        # لم يشترك بعد
+        await query.answer("❌ لم تشترك في القناة بعد! يرجى الاشتراك أولاً.", show_alert=True)
+
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id == ADMIN_ID:
         total_users = len(load_users())
@@ -160,6 +207,12 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
+    
+    # فحص الاشتراك لحماية الأزرار من التخطي
+    if not await is_subscribed(query.from_user.id, context):
+        await query.answer("⛔ يجب الاشتراك في القناة أولاً!", show_alert=True)
+        return
+
     await query.answer()
     action = query.data
     user_id = query.from_user.id
@@ -248,6 +301,19 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.message.from_user.id
+    
+    # حماية الرسائل النصية من التخطي
+    if not await is_subscribed(user_id, context):
+        keyboard = [
+            [InlineKeyboardButton("📢 اشترك في القناة", url=f"https://t.me/{CHANNEL_USERNAME.strip('@')}")],
+            [InlineKeyboardButton("✅ تحقق من الاشتراك", callback_data='check_sub')]
+        ]
+        await update.message.reply_text(
+            "⛔ يجب عليك الاشتراك في القناة أولاً لتتمكن من استخدام البوت.",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+        return
+
     user_text = update.message.text
     state = user_states.get(user_id)
     
@@ -286,7 +352,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         status_msg = await update.message.reply_text("🔍 جاري فحص تسريب البريد الإلكتروني...")
         
-        # --- إصلاح التجميد: استخدام asyncio.to_thread للاتصال بالخادم ---
         def check_pwned(email_addr):
             headers = {"User-Agent": "CyberSecurityBot"}
             try:
@@ -318,7 +383,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if random.randint(1, 3) == 1:
             await show_adsun_ad(context, update.effective_chat.id, user_id, "ar")
         
-        # جلب الرد من الذكاء الاصطناعي في الخلفية دون تجميد البوت
         ai_reply = await asyncio.to_thread(get_ai_response, user_text)
         
         cleaned_reply = re.sub(r'[*#_~>\-]', '', ai_reply) 
@@ -330,19 +394,18 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("الرجاء اختيار خيار من القائمة باستخدام /start")
 
 # ============================================================
-# 7) التشغيل (مع تفعيل المعالجة المتزامنة)
+# 8) التشغيل
 # ============================================================
 if __name__ == '__main__':
     print("🛡️ جاري تشغيل البوت...")
     
     custom_request = HTTPXRequest(connect_timeout=30.0, read_timeout=30.0, write_timeout=30.0)
-    
-    # ⚠️ هنا السطر الأهم: إضافة concurrent_updates(True) ليعمل البوت لكل المستخدمين في نفس الوقت
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).request(custom_request).concurrent_updates(True).build()
     
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("stats", stats))
-    app.add_handler(CallbackQueryHandler(button_handler))
+    app.add_handler(CallbackQueryHandler(check_sub_callback, pattern='^check_sub$')) # معالج زر التحقق
+    app.add_handler(CallbackQueryHandler(button_handler)) # معالج باقي الأزرار
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     
     if RENDER_EXTERNAL_URL:
